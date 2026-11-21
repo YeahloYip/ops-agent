@@ -7,8 +7,15 @@
 |---|---|
 | 类型 | Bash + cron + msmtp（零外部依赖，可选 ClamAV/rkhunter/fail2ban/acme/qshell/opencode） |
 | 本地路径 | `D:\Yeahlo\project\yeahlo\ops-agent` |
-| git | github `YeahloYip/ops-agent`（origin），`main` |
+| git | 本地 origin = github `YeahloYip/ops-agent`；**生产 origin = gitee `Yeahlo/ops-agent`**（两者不是同一远端，见下方"部署链路"） |
 | 生产部署 | `root@103.51.145.37:/home/wwwroot/backup/ops-agent`（`config.env` 私有，勿动/勿回显） |
+
+## 部署链路（重要，2026-11-21 发现的不一致）
+- 本地 `origin` → GitHub `YeahloYip/ops-agent`
+- 生产 `origin` → Gitee `Yeahlo/ops-agent`
+- **本地 push 到 GitHub 后，生产 `git pull` 拉的是 Gitee，拿不到新提交。**
+- 正确做法：本地需同时推到两个远端，或把生产 origin 改为 GitHub。修改前先与用户确认。
+- 排查命令：本地 `git remote -v`；生产 `cd /home/wwwroot/backup/ops-agent && git remote -v`
 
 ## 结构
 - `agent.sh`：入口（采集→分级→AI 判定→只在"必须处理"时发邮件）。
