@@ -78,6 +78,7 @@ MODULES=(
     "11-service-health"
     "12-security-events"
     "13-http-probe"
+    "14-db-write-audit"
 )
 
 RAW_LOG="${TMP_DIR}/raw.log"
