@@ -9,11 +9,25 @@ alert_is_static_key() {
     esac
 }
 
+# "自愈不了的 CRIT"：需要人工介入才能修复，短期不会消失。
+# 这类若按 CRIT 的 24h 窗口去重，就会天天发 P0 直到修好，反而让人对 P0 麻木。
+# 故单独给一个更长窗口（默认 7 天）。
+alert_is_slow_healing_crit() {
+    case "$1" in
+        virus:db-stale|virus:db-old|virus:db-unknown) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 # 某条告警的去重窗口（秒）
 alert_window_seconds() {
     local level="$1" key="$2"
     if [ "$level" = "CRIT" ]; then
-        echo $(( ${ALERT_CRIT_DEDUPE_HOURS:-24} * 3600 ))
+        if alert_is_slow_healing_crit "$key"; then
+            echo $(( ${ALERT_SLOW_CRIT_DEDUPE_DAYS:-7} * 86400 ))
+        else
+            echo $(( ${ALERT_CRIT_DEDUPE_HOURS:-24} * 3600 ))
+        fi
         return
     fi
     if alert_is_static_key "$key"; then

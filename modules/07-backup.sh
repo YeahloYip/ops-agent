@@ -99,6 +99,15 @@ MAX_AGE_H="${BACKUP_SQL_MAX_AGE_HOURS:-26}"
 WEEKLY_MAX_AGE_H="${BACKUP_WEEKLY_MAX_AGE_HOURS:-192}"
 MONTHLY_MAX_AGE_H="${BACKUP_MONTHLY_MAX_AGE_HOURS:-840}"
 
+# 某库的备份节奏标签（用于 INFO 文案，避免把"周备份 117 小时前"误读成缺口）
+db_cadence_label() {
+    local db="$1"
+    case " ${DAILY_DBS:-} " in *" ${db} "*) printf '每日'; return 0 ;; esac
+    case " ${WEEKLY_DBS:-} " in *" ${db} "*) printf '每周'; return 0 ;; esac
+    case " ${MONTHLY_DBS:-} " in *" ${db} "*) printf '每月'; return 0 ;; esac
+    printf '每日'
+}
+
 # 某库的新鲜度上限：按其所在清单（日/周/月）决定，避免把"周备份"误判为过期
 db_max_age_hours() {
     local db="$1"
@@ -210,7 +219,7 @@ check_db() {
         fi
     fi
 
-    finding INFO "backup:ok:${db}" "备份正常（${db}，${age_h} 小时前，${dump_n} 张表）" "${detail}" ""
+    finding INFO "backup:ok:${db}" "备份正常（${db}，$(db_cadence_label "$db")备份，${age_h} 小时前，${dump_n} 张表）" "${detail}" ""
 }
 
 _seen_dbs=" "
