@@ -157,7 +157,9 @@ backup_files() {
         fi
         size="$(du -h "$target" | awk '{print $1}')"
         log "    完成: ${filename} (${size})"
-        if [ "${QINIU_ENABLED}" = "true" ]; then
+        # 网站文件默认不上传云端（QINIU_UPLOAD_FILES=false），仅本地保留。
+        # 数据库备份仍由 QINIU_ENABLED 控制，与文件开关互不影响。
+        if [ "${QINIU_ENABLED}" = "true" ] && [ "${QINIU_UPLOAD_FILES:-false}" = "true" ]; then
             upload_qiniu "$QINIU_BUCKET" "file/${filename}" "$target" || true
         fi
         return 0
@@ -194,7 +196,8 @@ case "$MODE" in
 esac
 
 cleanup_old "$SQL_DIR" "$LOCAL_RETAIN_DAYS"
-cleanup_old "$FILE_DIR" "$LOCAL_RETAIN_DAYS"
+# 文件备份按月执行，保留期独立配置；未配置时回落到 LOCAL_RETAIN_DAYS
+cleanup_old "$FILE_DIR" "${FILE_RETAIN_DAYS:-$LOCAL_RETAIN_DAYS}"
 
 log "===== 备份完成 (错误: ${ERRORS}) ====="
 exit 0

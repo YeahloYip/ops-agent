@@ -14,8 +14,13 @@ MONTHLY_DBS=""
 # 文件备份（每月 1 日），取 ${WEBROOT}/<name>
 FILE_BACKUP_DIRS="example.com example.org"
 
-# 本地保留天数
+# 数据库备份本地保留天数（日备/周备/月备共用此值）
 LOCAL_RETAIN_DAYS=30
+
+# 文件备份本地保留天数。文件备份按月执行、体积大，与数据库分开控制。
+# 未设置时回落到 LOCAL_RETAIN_DAYS。
+# 估算：单次四站约 1.3GB，保留 180 天 ≈ 6 次 ≈ 8GB，需确认磁盘余量。
+FILE_RETAIN_DAYS=180
 
 # ============================================================
 # 对象存储（七牛 Kodo）备份 —— 可选
@@ -42,6 +47,12 @@ LOCAL_RETAIN_DAYS=30
 QINIU_ENABLED=false
 QINIU_QSHELL="/usr/local/bin/qshell"
 QINIU_BUCKET="my-backup"
+
+# 是否把「网站文件备份」也上传云端。默认 false：
+#   数据库体积小、恢复优先，适合上传；网站文件单次可达数 GB，
+#   按月累积很快占满对象存储配额，通常只需本地保留。
+#   需要异地副本时再置为 true。数据库上传始终由 QINIU_ENABLED 控制，不受此开关影响。
+QINIU_UPLOAD_FILES=false
 
 # ============================================================
 # 已下线站点：不纳入日常备份，只保留一份最终归档
