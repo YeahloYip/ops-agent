@@ -23,9 +23,8 @@ chmod +x agent.sh modules/*.sh scripts/*.sh
 
 # 2. 本地配置（私有，勿提交）
 cp config.env.example config.env
-cp config/backup.conf.example config/backup.conf
-chmod 600 config.env config/backup.conf
-$EDITOR config.env config/backup.conf     # 填 SMTP、站点、路径、阈值
+chmod 600 config.env
+$EDITOR config.env        # 填 SMTP、站点、路径、阈值、备份清单
 
 # 3. 依赖
 #   必需：bash 4+、cron、curl、jq、msmtp（/etc/msmtprc 配好账户）、/root/.my.cnf（MySQL 备份与探活）
@@ -34,7 +33,7 @@ $EDITOR config.env config/backup.conf     # 填 SMTP、站点、路径、阈值
 #     - acme.sh：证书续签检查
 #     - qshell：七牛 Kodo 对象存储备份
 #       安装与授权：https://developer.qiniu.com/kodo/1302/qshell
-#       详见 config/backup.conf.example 注释；不启用则保持 QINIU_ENABLED=false
+#       详见 config.env.example 的「对象存储」章节；不启用则保持 QINIU_ENABLED=false
 #     - opencode：AI 判定（https://opencode.ai）
 #     - healthchecks.io：外部心跳（见下文）
 
@@ -73,7 +72,7 @@ bash scripts/heartbeat-test.sh
 ops-agent/
 ├── agent.sh                  # 入口：采集→报告→判定→发信
 ├── config.env.example        # 配置模板（复制为 config.env）
-├── config/backup.conf.example# 备份清单模板（复制为 config/backup.conf）
+
 ├── lib/
 │   ├── common.sh             # finding 输出、状态读写
 │   ├── notify.sh             # HTML 邮件（msmtp）
@@ -181,7 +180,7 @@ cat logs/.state/alerted.tsv               # 去重表（key / 上次发送 epoch
 
 ## 安全
 
-- 真实凭据只存在于本地的 `config.env` / `config/backup.conf` / `/root/.my.cnf`，均不入库（见 `SECURITY.md`）
+- 真实凭据只存在于本地的 `config.env` / `/root/.my.cnf`，均不入库（见 `SECURITY.md`）
 - 数据库口令不放在命令行（`ps` 可见），统一走 `/root/.my.cnf`
 - **MySQL 3306 公网关闭**：`scripts/mysql-guard.sh` 用 iptables 守卫链控制，
   默认只允许本机回环，按需 `open <IP> <分钟>` 临时放行并自动过期

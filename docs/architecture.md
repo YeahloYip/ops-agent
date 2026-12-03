@@ -62,7 +62,7 @@ finding WARN "my:issue" "异常标题" "证据" "建议动作"
 ## 阈值与策略配置
 
 全部集中在 `config.env`（模板见 `config.env.example`），代码里不写死阈值。
-`config/backup.conf` 只描述"备份什么"，与"怎么判定"解耦。
+备份清单（`DAILY_DBS` / `FILE_BACKUP_DIRS` 等）只描述"备份什么"，与"怎么判定"解耦，统一在 `config.env` 中配置。
 
 ## 已知取舍
 

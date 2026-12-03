@@ -1,8 +1,6 @@
 # ---- 本地配置（含口令/服务器信息，切勿提交）----
 config.env
-config/backup.conf
 !config.env.example
-!config/backup.conf.example
 
 # ---- 私有资料（真实服务器数据，保留在本地）----
 ANALYSIS.md

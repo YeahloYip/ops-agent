@@ -11,8 +11,6 @@
 OPS_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1090
 source "${OPS_ROOT}/config.env"
-# shellcheck disable=SC1090
-source "${OPS_ROOT}/config/backup.conf"
 # shellcheck disable=SC1091
 source "${OPS_ROOT}/lib/common.sh"
 
@@ -128,7 +126,7 @@ check_db() {
     if [ -z "$files" ]; then
         finding CRIT "backup:missing:${db}" "数据库 ${db} 没有任何备份文件" \
             "目录 ${SQL_DIR} 中找不到 *_${db}.sql.gz" \
-            "检查 config/backup.conf 是否包含该库，以及 logs/$(today)-backup.log"
+            "检查 config.env 的 DAILY_DBS/WEEKLY_DBS/MONTHLY_DBS 是否包含该库，以及 logs/$(today)-backup.log"
         return 0
     fi
 
@@ -241,7 +239,7 @@ if [ "${BACKUP_COVERAGE_CHECK:-true}" = "true" ]; then
         esac
         finding WARN "backup:uncovered-db:${_db}" "数据库 ${_db} 未纳入备份清单" \
             "存在于 MySQL，但不在 DAILY_DBS/WEEKLY_DBS/MONTHLY_DBS" \
-            "需要备份则加入 config/backup.conf；确认不需要则加入 BACKUP_IGNORED_DBS"
+            "需要备份则加入 config.env 的 DAILY_DBS/WEEKLY_DBS/MONTHLY_DBS；确认不需要则加入 BACKUP_IGNORED_DBS"
     done
 
     for _dir in "${WEBROOT}"/*/; do
@@ -261,7 +259,7 @@ if [ "${BACKUP_COVERAGE_CHECK:-true}" = "true" ]; then
 fi
 
 # ---------- 4. 云端回读（七牛 Kodo，仅 QINIU_ENABLED=true 时检查）----------
-# qshell 安装/授权见 config/backup.conf.example 或官方文档：
+# qshell 安装/授权见 config.env.example 的对象存储章节或官方文档：
 # https://developer.qiniu.com/kodo/1302/qshell
 if [ "${QINIU_ENABLED:-false}" != "true" ]; then
     finding INFO "backup:cloud-off" "对象存储备份未启用（QINIU_ENABLED=false）" "" ""

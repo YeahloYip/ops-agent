@@ -1,20 +1,29 @@
 #!/bin/bash
 # 统一备份脚本（改进版：口令走 ~/.my.cnf，不再出现在命令行/ps 中；上传后回读校验）
 # 用法: backup.sh [daily|weekly|monthly|file|all]
+# 配置：全部读取 config.env（唯一配置文件）
 
 set -u
 OPS_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1090
 source "${OPS_ROOT}/config.env"
-if [ ! -f "${OPS_ROOT}/config/backup.conf" ]; then
-    echo "缺少 ${OPS_ROOT}/config/backup.conf，请先：" >&2
-    echo "  cp ${OPS_ROOT}/config/backup.conf.example ${OPS_ROOT}/config/backup.conf" >&2
-    exit 1
-fi
-# shellcheck disable=SC1090
-source "${OPS_ROOT}/config/backup.conf"
 # shellcheck disable=SC1091
 source "${OPS_ROOT}/lib/common.sh"
+
+# 备份清单必填项校验：缺失时给出明确指引，避免静默跳过备份
+_missing=""
+for _v in DAILY_DBS WEEKLY_DBS FILE_BACKUP_DIRS LOCAL_RETAIN_DAYS; do
+    eval "_val=\${${_v}:-}"
+    if [ -z "${_val}" ] && [ "${_v}" != "WEEKLY_DBS" ]; then
+        _missing="${_missing} ${_v}"
+    fi
+done
+if [ -n "${_missing}" ]; then
+    echo "config.env 缺少必需配置项:${_missing}" >&2
+    echo "请参考 config.env.example 的「备份清单」章节补齐。" >&2
+    exit 1
+fi
+unset _v _val _missing
 
 LOG_DATE="$(date "+%Y-%m-%d")"
 LOG_FILE="${OPS_ROOT}/logs/${LOG_DATE}-backup.log"

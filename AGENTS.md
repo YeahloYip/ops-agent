@@ -32,7 +32,7 @@ ssh aoyo 'cd /home/wwwroot/backup/ops-agent && git pull && bash agent.sh --dry-r
 - `modules/01..13`：软件更新/EOL、病毒、漏洞、磁盘、访问日志、错误日志、备份、证书、服务、资源、安全、HTTP 探活等。
 - `lib/`：`common.sh` `alert.sh` `judge.sh` `notify.sh`。
 - `scripts/`：`backup.sh` `clamav-scan.sh` `heartbeat-test.sh` `log-rotate.sh` `mysql-guard.sh` `rkhunter-scan.sh` `update-databases.sh`。
-- 配置：`config.env`（私有）、`config/backup.conf`（私有）——**均被 .gitignore，禁止提交/回显密钥**。
+- 配置：`config.env`（私有，**唯一配置文件**，含备份清单与对象存储）——**被 .gitignore 忽略，禁止提交/回显密钥**。
 
 ## 命令 / 验证
 - 干跑：`bash agent.sh --dry-run`（改完模块必先跑）。
@@ -41,6 +41,6 @@ ssh aoyo 'cd /home/wwwroot/backup/ops-agent && git pull && bash agent.sh --dry-r
 
 ## 规则（重点）
 - 改 `modules/`、`lib/`、`scripts/`、`agent.sh`：本地 `bash -n` + `--dry-run` → push → 用户确认 → 服务器 `git pull` → `--dry-run` 复验。
-- **绝不**在对话里输出 `config.env` / `config/backup.conf` 的 SMTP、密钥、HEARTBEAT_URL 等。
+- **绝不**在对话里输出 `config.env` 的 SMTP、密钥、HEARTBEAT_URL 等。
 - 这是"管理 agent"，它对生产只做**只读巡检**与**备份落盘**（既定 cron 行为）；**AI 不得借它去执行写库/改文件/重启**。
 - 生产 `config.env` 属用户私有配置，需修改时由用户执行，AI 只给建议。
