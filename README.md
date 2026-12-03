@@ -16,6 +16,52 @@
 
 ## 快速开始
 
+### 方式一：引导脚本（推荐）
+
+一条命令完成环境自检、配置生成、依赖安装、cron 配置和干跑验证：
+
+```bash
+git clone <本仓库> /opt/ops-agent && cd /opt/ops-agent
+chmod +x agent.sh modules/*.sh scripts/*.sh
+
+# 先看计划，不做任何修改
+bash scripts/bootstrap.sh --dry-run
+
+# 正式执行（交互式，逐项确认）
+bash scripts/bootstrap.sh
+
+# 或全自动（采用默认值，适合脚本化部署）
+bash scripts/bootstrap.sh --yes
+```
+
+引导脚本会自动完成：
+
+| 步骤 | 内容 |
+|---|---|
+| 1/5 环境自检 | 检查 bash 版本、curl/jq/msmtp、`/root/.my.cnf`、crontab |
+| 2/5 配置文件 | 若无 `config.env` 则从示例生成并 `chmod 600`；检查备份清单是否完整 |
+| 3/5 可选依赖 | 按需安装 jq / msmtp / rkhunter / ClamAV（逐个确认） |
+| 4/5 定时任务 | 写入 cron 区块（巡检 + 备份 + 日志轮转 + 扫描），**幂等**，重复执行不会重复添加 |
+| 5/5 干跑验证 | 执行 `agent.sh --dry-run` 确认无报错 |
+
+特点：
+- **幂等**：cron 用 `# >>> ops-agent managed block` 标记包裹，重跑只替换本区块，不影响其他条目
+- **可回退**：改 crontab 前自动备份到 `logs/crontab.bak-<时间戳>`
+- **不猜值**：无法自动确定的配置项（SMTP、站点域名等）会提示你手动填写
+
+常用参数：
+
+```bash
+bash scripts/bootstrap.sh --dry-run    # 只打印计划，不改任何东西
+bash scripts/bootstrap.sh --deps-only  # 只装依赖，不碰 cron
+bash scripts/bootstrap.sh --yes        # 非交互，全部采用默认
+bash scripts/bootstrap.sh --help       # 查看完整说明
+```
+
+> 引导脚本只做「装依赖 + 写配置 + 写 cron」，**不会**修改 nginx/MySQL 等业务配置。
+
+### 方式二：手动配置
+
 ```bash
 # 1. 放到服务器
 git clone <本仓库> /opt/ops-agent && cd /opt/ops-agent
@@ -78,8 +124,9 @@ ops-agent/
 │   ├── notify.sh             # HTML 邮件（msmtp）
 │   ├── alert.sh              # 分级、去重窗口、发送判定
 │   └── judge.sh              # AI 判定（免费模型，自动切换）
-├── modules/                  # 13 个检查模块
-├── scripts/                  # 备份 / 病毒扫描 / rootkit / 基线更新 / 日志轮转
+├── modules/                  # 14 个检查模块
+├── scripts/                  # 备份 / 病毒扫描 / rootkit / 基线更新 / 日志轮转 / 引导安装
+│   └── bootstrap.sh          # 一键引导安装（环境自检 + 依赖 + cron）
 ├── docs/                     # architecture.md / heartbeat.md / mysql-access.md
 ├── cron.example              # crontab 示例（已错峰）
 ├── logs/                     # 运行数据（不入库）
