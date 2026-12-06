@@ -31,7 +31,7 @@ ssh aoyo 'cd /home/wwwroot/backup/ops-agent && git pull && bash agent.sh --dry-r
 - `agent.sh`：入口（采集→分级→AI 判定→只在"必须处理"时发邮件）。
 - `modules/01..13`：软件更新/EOL、病毒、漏洞、磁盘、访问日志、错误日志、备份、证书、服务、资源、安全、HTTP 探活等。
 - `lib/`：`common.sh` `alert.sh` `judge.sh` `notify.sh`。
-- `scripts/`：`backup.sh` `clamav-scan.sh` `heartbeat-test.sh` `log-rotate.sh` `mysql-guard.sh` `rkhunter-scan.sh` `update-databases.sh`。
+- `scripts/`：`backup.sh` `clamav-scan.sh` `heartbeat-test.sh` `log-rotate.sh` `mysql-guard.sh` `rkhunter-scan.sh` `update-databases.sh` `site-isolation.sh`（手动运维工具）。
 - 配置：`config.env`（私有，**唯一配置文件**，含备份清单与对象存储）——**被 .gitignore 忽略，禁止提交/回显密钥**。
 
 ## 命令 / 验证
@@ -44,3 +44,4 @@ ssh aoyo 'cd /home/wwwroot/backup/ops-agent && git pull && bash agent.sh --dry-r
 - **绝不**在对话里输出 `config.env` 的 SMTP、密钥、HEARTBEAT_URL 等。
 - 这是"管理 agent"，它对生产只做**只读巡检**与**备份落盘**（既定 cron 行为）；**AI 不得借它去执行写库/改文件/重启**。
 - 生产 `config.env` 属用户私有配置，需修改时由用户执行，AI 只给建议。
+- `scripts/site-isolation.sh` 是**手动运维工具**（会改生产：建用户/改属主权限/写 php-fpm 池/改 nginx 接线/重载服务），**不属于只读巡检**，不得由 `agent.sh`/cron 调用；必须人工 `--apply` 执行，默认 dry-run。详见 `docs/site-isolation.md`。

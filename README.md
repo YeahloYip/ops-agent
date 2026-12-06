@@ -13,6 +13,7 @@
 - **两次巡检**：09:00 完整巡检；21:00 仅 CRIT（缩短磁盘满/服务挂/证书失效等关键问题的发现延迟）
 - **零外部依赖**（除可选组件）：纯 Bash + cron + msmtp；对象存储、AI 判定、心跳均可关闭
 - **外部心跳**：可接 healthchecks.io，cron 挂了/机器挂了会反向告警
+- **可选运维工具 · 站点隔离**：`scripts/site-isolation.sh` 手动把多站从共用 `www` 迁到「每站独立用户 + 独立 php-fpm 池」，并可切独立 nginx worker（见 [docs/site-isolation.md](docs/site-isolation.md)）
 
 ## 快速开始
 
@@ -82,6 +83,7 @@ $EDITOR config.env        # 填 SMTP、站点、路径、阈值、备份清单
 #       详见 config.env.example 的「对象存储」章节；不启用则保持 QINIU_ENABLED=false
 #     - opencode：AI 判定（https://opencode.ai）
 #     - healthchecks.io：外部心跳（见下文）
+#     - 站点隔离（手动运维工具，非依赖）：scripts/site-isolation.sh（见 docs/site-isolation.md）
 
 # 4. 先干跑，确认输出无误
 bash agent.sh --dry-run
@@ -125,9 +127,9 @@ ops-agent/
 │   ├── alert.sh              # 分级、去重窗口、发送判定
 │   └── judge.sh              # AI 判定（免费模型，自动切换）
 ├── modules/                  # 14 个检查模块
-├── scripts/                  # 备份 / 病毒扫描 / rootkit / 基线更新 / 日志轮转 / 引导安装
+├── scripts/                  # 备份 / 病毒扫描 / rootkit / 基线更新 / 日志轮转 / 引导安装 / 站点隔离(site-isolation.sh)
 │   └── bootstrap.sh          # 一键引导安装（环境自检 + 依赖 + cron）
-├── docs/                     # architecture.md / heartbeat.md / mysql-access.md
+├── docs/                     # architecture.md / heartbeat.md / mysql-access.md / site-isolation.md / hardening.md
 ├── cron.example              # crontab 示例（已错峰）
 ├── logs/                     # 运行数据（不入库）
 ├── LICENSE
@@ -168,6 +170,7 @@ bash scripts/update-databases.sh [--propupd]
 bash scripts/log-rotate.sh
 bash scripts/heartbeat-test.sh [--fail]   # 手动测试心跳（见 docs/heartbeat.md）
 bash scripts/mysql-guard.sh status|apply|open|close|list|expire   # 3306 访问控制（见 docs/mysql-access.md）
+bash scripts/site-isolation.sh --site <域名> [--apply] [--with-nginx-user]   # 站点独立用户/池隔离（见 docs/site-isolation.md）
 ```
 
 ## 定时任务
@@ -227,6 +230,7 @@ cat logs/.state/alerted.tsv               # 去重表（key / 上次发送 epoch
 
 ## 安全
 
+- 服务器加固基线（SSH / fail2ban / Nginx / 权限 / MariaDB / swap / auditd / 站点隔离 / 残余事项）见 [docs/hardening.md](docs/hardening.md)
 - 真实凭据只存在于本地的 `config.env` / `/root/.my.cnf`，均不入库（见 `SECURITY.md`）
 - 数据库口令不放在命令行（`ps` 可见），统一走 `/root/.my.cnf`
 - **MySQL 3306 公网关闭**：`scripts/mysql-guard.sh` 用 iptables 守卫链控制，
