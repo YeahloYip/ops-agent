@@ -19,8 +19,17 @@ FORCE_PROPUPDATE=false
 log "===== 开始更新数据库 ====="
 
 # ---- ClamAV ----
-if command -v freshclam >/dev/null 2>&1; then
-    log "更新 ClamAV 病毒库..."
+# 病毒库更新交给系统 clamav-freshclam.service（每小时一次，且会 NotifyClamd）。
+# 原因：该服务以 `freshclam -d` 常驻并持有 /var/log/clamav/freshclam.log 的文件锁，
+#       本脚本再调 freshclam 必然报 "Failed to lock the log file: Resource temporarily unavailable"。
+#       2026-12-11 实测：换 --log 路径后同一命令立即成功，证实是"日志锁"而非"病毒库锁"。
+#       故本机有守护时跳过；无守护（如最小化主机）时回退为手动更新。
+if ! command -v freshclam >/dev/null 2>&1; then
+    log "[WARN] freshclam 未安装"
+elif command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet clamav-freshclam 2>/dev/null; then
+    log "[INFO] ClamAV 病毒库由 clamav-freshclam.service 维护（每小时一次），本脚本跳过更新"
+else
+    log "更新 ClamAV 病毒库（未发现 clamav-freshclam 守护，回退手动更新）..."
     result="$(freshclam 2>&1)"; rc=$?
     if [ "$rc" -eq 0 ]; then
         log "[OK] ClamAV 病毒库更新成功"
@@ -29,8 +38,6 @@ if command -v freshclam >/dev/null 2>&1; then
     else
         log "[WARN] ClamAV 更新失败: $(printf '%s' "$result" | tail -3 | tr '\n' ' ')"
     fi
-else
-    log "[WARN] freshclam 未安装"
 fi
 
 # ---- rkhunter 特征库 ----
