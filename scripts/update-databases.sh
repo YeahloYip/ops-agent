@@ -41,13 +41,43 @@ else
 fi
 
 # ---- rkhunter 特征库 ----
+# 镜像先探测后使用：上游只剩 sourceforge 一个镜像，站点不可达时盲目 update 会让
+# 4 个数据文件逐个失败（"Update failed"）。这里先筛出可用镜像写进 mirrors.dat，
+# 主镜像不可用则切换；全部不可用就直接跳过本次更新并如实告警。
 if command -v rkhunter >/dev/null 2>&1; then
-    log "更新 rkhunter 特征库..."
-    result="$(rkhunter --update 2>&1)"
-    if printf '%s' "$result" | grep -q "Update failed"; then
-        log "[WARN] rkhunter 部分更新失败"
+    if ! cmd_exists curl; then
+        log "[WARN] 缺少 curl，无法探测 rkhunter 镜像，按原样更新"
+        result="$(rkhunter --update 2>&1)"
+        if printf '%s' "$result" | grep -q "Update failed"; then
+            log "[WARN] rkhunter 部分更新失败"
+        else
+            log "[OK] rkhunter 特征库更新成功"
+        fi
+    elif rkhunter_ensure_mirror; then
+        if [ "$RK_SWITCHED" = 1 ]; then
+            log "[INFO] rkhunter 镜像已切换: ${RK_OLD:-（无登记）} → ${RK_MIRROR}（探测 ${RK_PROBED} 个候选，可用: ${RK_HEALTHY}）"
+        else
+            log "[INFO] rkhunter 镜像可用: ${RK_MIRROR}（探测 ${RK_PROBED} 个候选）"
+        fi
+
+        log "更新 rkhunter 特征库..."
+        first_mirror="$RK_MIRROR"
+        result="$(rkhunter --update 2>&1)"
+        # 镜像可能"探测时正常、下载途中挂掉"：排除它，换下一个可用镜像重试一次
+        if printf '%s' "$result" | grep -q "Update failed"; then
+            if rkhunter_ensure_mirror "$first_mirror"; then
+                log "[INFO] 镜像 ${first_mirror} 更新失败，已切换 ${RK_MIRROR} 重试一次"
+                result="$(rkhunter --update 2>&1)"
+            fi
+        fi
+
+        if printf '%s' "$result" | grep -q "Update failed"; then
+            log "[WARN] rkhunter 部分更新失败（已试镜像: ${RK_HEALTHY:-无}）: $(printf '%s' "$result" | grep -iE "update failed|error|cannot|can't download" | head -3 | tr '\n' ' ')"
+        else
+            log "[OK] rkhunter 特征库更新成功（镜像 ${RK_MIRROR}）"
+        fi
     else
-        log "[OK] rkhunter 特征库更新成功"
+        log "[WARN] rkhunter 候选镜像全部不可用（${RKHUNTER_MIRRORS:-https://rkhunter.sourceforge.net http://rkhunter.sourceforge.net}），本次跳过更新；现有特征库保持不变"
     fi
 
     # 属性基线：仅每周或显式请求时刷新

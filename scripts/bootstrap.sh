@@ -204,6 +204,46 @@ command -v jq >/dev/null 2>&1 || install_pkgs "jq" "jq"
 command -v msmtp >/dev/null 2>&1 || install_pkgs "msmtp msmtp-mta" "msmtp"
 # rkhunter（rootkit 扫描）
 command -v rkhunter >/dev/null 2>&1 || install_pkgs "rkhunter" "rkhunter"
+
+# rkhunter 在线更新配置：Debian 包默认 WEB_CMD=/bin/false（无下载器）+
+# MIRRORS_MODE=1（只认 local= 镜像，而 mirrors.dat 里只有 remote=，等于零镜像）+
+# UPDATE_MIRRORS=0，三者叠加会让 `rkhunter --update` 全部失败（2026-12-11 实遇）。
+# 用 /etc/rkhunter.conf.local 覆盖而不改 dpkg 管理的 /etc/rkhunter.conf，便于回滚。
+ensure_rkhunter_update_conf() {
+    command -v rkhunter >/dev/null 2>&1 || return 0
+    local changed=0
+    if [ ! -x /usr/local/bin/rkhunter-webcmd ]; then
+        if [ "$DRY_RUN" = true ]; then
+            info "将创建 /usr/local/bin/rkhunter-webcmd（带 --location 的下载包装）"
+        else
+cat > /usr/local/bin/rkhunter-webcmd <<'RKHEOF'
+#!/bin/sh
+# rkhunter WEB_CMD 包装：--location 跟随跳转（SourceForge 对 http 返回 301），失败即报错
+exec /usr/bin/curl --location --fail --silent --show-error "$@"
+RKHEOF
+            chmod 755 /usr/local/bin/rkhunter-webcmd
+            changed=1
+        fi
+    fi
+    if [ ! -f /etc/rkhunter.conf.local ]; then
+        if [ "$DRY_RUN" = true ]; then
+            info "将创建 /etc/rkhunter.conf.local（启用在线更新 + 指定 WEB_CMD）"
+        else
+cat > /etc/rkhunter.conf.local <<'RKHEOF'
+# 本地覆盖（ops-agent 维护，回滚：删除本文件）
+# 修复 Debian 默认关闭在线更新：UPDATE_MIRRORS=0 / MIRRORS_MODE=1(仅 local= 镜像) / WEB_CMD=/bin/false
+UPDATE_MIRRORS=1
+MIRRORS_MODE=0
+WEB_CMD=/usr/local/bin/rkhunter-webcmd
+RKHEOF
+            chmod 644 /etc/rkhunter.conf.local
+            changed=1
+        fi
+    fi
+    [ "$changed" = 1 ] && ok "rkhunter 在线更新配置已写入（/etc/rkhunter.conf.local + webcmd 包装）"
+    return 0
+}
+ensure_rkhunter_update_conf
 # ClamAV（病毒扫描）：系统已自带 freshclam 进程时说明 ClamAV 由系统托管，不再重复安装
 if command -v clamscan >/dev/null 2>&1; then
     ok "ClamAV 已安装"

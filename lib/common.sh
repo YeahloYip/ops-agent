@@ -67,6 +67,100 @@ clamav_managed_by_system() {
 }
 
 
+# ---- rkhunter 更新镜像 ------------------------------------------------------
+# 背景：上游 mirrors.dat 目前只剩 rkhunter.sourceforge.net 一个镜像；该站不可达时
+# `rkhunter --update` 会对 mirrors.dat/programs_bad.dat/backdoorports.dat/suspscan.dat
+# 逐个下载失败并报 "Update failed"，巡检只能给一条 WARN，无法自愈（2026-12-11 实遇）。
+# 做法：更新前先探测候选镜像（HTTP 200 且首行为 Version:xxxxxxxxxx），把可用镜像
+# 按优先级写进 mirrors.dat，交给 rkhunter 自己的镜像轮换重试；主镜像不可用时切换并
+# 记录日志；全部不可用则不动原文件、跳过本次更新（避免 4×N 次必然失败的下载）。
+# 注意：镜像基址不能带结尾斜杠——rkhunter 用 egrep 正则解析该文件，结尾斜杠会失配。
+rkhunter_db_dir()       { printf '%s' "${RKHUNTER_DB_DIR:-/var/lib/rkhunter/db}"; }
+rkhunter_mirrors_file() { printf '%s/mirrors.dat' "$(rkhunter_db_dir)"; }
+
+# 候选镜像（空格分隔，按优先级）；可在 config.env 用 RKHUNTER_MIRRORS 覆盖
+rkhunter_mirror_candidates() {
+    printf '%s' "${RKHUNTER_MIRRORS:-https://rkhunter.sourceforge.net http://rkhunter.sourceforge.net}"
+}
+
+# 探测单个镜像是否真的可用（200 且拿到合法的数据文件，排除 404 页面/拦截页）
+rkhunter_mirror_ok() {
+    local base="${1%/}" out code first
+    [ -n "$base" ] || return 1
+    out="$(curl --location --silent --show-error --max-time "${RKHUNTER_MIRROR_PROBE_TIMEOUT:-12}" \
+        --write-out '\n%{http_code}' "${base}/1.4/programs_bad.dat" 2>/dev/null)" || return 1
+    code="$(printf '%s' "$out" | tail -1 | tr -dc '0-9')"
+    first="$(printf '%s' "$out" | head -1 | tr -d '\r')"
+    [ "$code" = "200" ] || return 1
+    printf '%s' "$first" | grep -qE '^Version:[0-9]{10}$'
+}
+
+# mirrors.dat 里已登记的镜像（按文件顺序）
+rkhunter_listed_mirrors() {
+    local f
+    f="$(rkhunter_mirrors_file)"
+    [ -f "$f" ] || return 0
+    sed -nE 's/^(local|remote|mirror)=(https?:\/\/[^[:space:]]+)$/\2/p' "$f" | tr '\n' ' '
+}
+
+rkhunter_current_mirror() { rkhunter_listed_mirrors | awk '{print $1}'; }
+
+# 写入镜像列表：沿用原 Version 行（否则会被判为过期、被上游列表覆盖掉自定义镜像），
+# 只留一个滚动备份 mirrors.dat.bak.opsagent（回滚：cp 回去即可）
+rkhunter_write_mirrors() {
+    local f dir ver tmp url existed=0
+    f="$(rkhunter_mirrors_file)"; dir="$(dirname "$f")"
+    [ -d "$dir" ] || return 1
+    [ "$#" -gt 0 ] || return 1
+    [ -f "$f" ] && existed=1
+    ver="$(sed -nE 's/^Version:([0-9]+)$/\1/p' "$f" 2>/dev/null | head -1)"
+    ver="${ver:-2021020602}"
+    tmp="$(mktemp)" || return 1
+    {
+        printf 'Version:%s\n' "$ver"
+        for url in "$@"; do printf 'remote=%s\n' "${url%/}"; done
+    } > "$tmp" || { rm -f "$tmp"; return 1; }
+    [ "$existed" = 1 ] && cp -p "$f" "${f}.bak.opsagent"
+    # 用重定向覆盖而非 mv，保留原文件的属主与权限位
+    cat "$tmp" > "$f" || { rm -f "$tmp"; return 1; }
+    rm -f "$tmp"
+    [ "$existed" = 1 ] || chmod 600 "$f"
+    return 0
+}
+
+# 选择并应用可用镜像。返回 0 表示有可用镜像，并设置：
+#   RK_MIRROR   选中的镜像（写入 mirrors.dat 的首条）
+#   RK_HEALTHY  所有探测通过的镜像（按优先级，空格分隔）
+#   RK_OLD      改写前的镜像（可能为空）
+#   RK_SWITCHED 1 = 本次改写了 mirrors.dat
+#   RK_PROBED   实际探测的候选数量
+# 用法：rkhunter_ensure_mirror [排除的镜像]
+rkhunter_ensure_mirror() {
+    local exclude="${1:-}" url seen=" " healthy=""
+    RK_MIRROR=""; RK_HEALTHY=""; RK_SWITCHED=0; RK_PROBED=0
+    RK_OLD="$(rkhunter_current_mirror)"
+    cmd_exists curl || return 1
+    for url in $(rkhunter_mirror_candidates); do
+        url="${url%/}"
+        case " $seen " in *" $url "*) continue ;; esac
+        [ -n "$exclude" ] && [ "$url" = "$exclude" ] && continue
+        seen="$seen$url "
+        RK_PROBED=$((RK_PROBED + 1))
+        if rkhunter_mirror_ok "$url"; then
+            healthy="${healthy:+$healthy }$url"
+        fi
+    done
+    [ -n "$healthy" ] || return 1
+    RK_HEALTHY="$healthy"
+    RK_MIRROR="${healthy%% *}"
+    # 首选镜像和当前登记的一致就不动文件，避免每次巡检都改写
+    if [ "$RK_MIRROR" != "$RK_OLD" ]; then
+        # shellcheck disable=SC2086
+        rkhunter_write_mirrors $healthy && RK_SWITCHED=1
+    fi
+    return 0
+}
+
 # ---- 状态文件 ---------------------------------------------------------------
 # 键值状态：state_kv_get KEY / state_kv_set KEY VALUE
 state_kv_get() {
