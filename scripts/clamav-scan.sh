@@ -4,6 +4,8 @@
 
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 source "${SCRIPT_DIR}/config.env"
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/lib/common.sh"
 
 LOG_DATE=$(date "+%Y-%m-%d")
 SCAN_LOG="${SCRIPT_DIR}/logs/${LOG_DATE}-clamav.log"
@@ -99,24 +101,35 @@ fetch_db() {
     return 0
 }
 
-log "更新病毒库..."
 age_before="$(db_age_days || true)"
 updated=0
-# daily 是主力特征库，必须更新；main 更新较慢（本地为 2021 年 v62），一并尝试
-fetch_db daily.cvd && updated=1
-fetch_db main.cvd  || true
-
-if [ "$updated" -eq 1 ]; then
-    # 让常驻的 clamd 重载新库（clamav-daemon 的 CanReload=yes）
-    clamdscan --reload >/dev/null 2>&1 && log "  clamd 已重载病毒库" || log "  [INFO] clamd 重载未响应（不影响本脚本的 clamscan）"
+if clamav_managed_by_system; then
+    # 系统已托管 ClamAV 更新器（freshclam 守护进程在跑）：库由它每小时维护，
+    # 这里不再重复下载——既避免与其抢 CDN 的频率配额，也不会撞它的日志锁。
+    log "[INFO] 病毒库由系统 freshclam 进程维护，跳过本脚本下载，直接扫描"
+    age_check_only=1
 else
-    log "[WARN] 病毒库更新失败，本次扫描将使用现有库"
+    log "更新病毒库..."
+    # daily 是主力特征库，必须更新；main 更新较慢（本地为 2021 年 v62），一并尝试
+    fetch_db daily.cvd && updated=1
+    fetch_db main.cvd  || true
+
+    if [ "$updated" -eq 1 ]; then
+        # 让常驻的 clamd 重载新库（clamav-daemon 的 CanReload=yes）
+        clamdscan --reload >/dev/null 2>&1 && log "  clamd 已重载病毒库" || log "  [INFO] clamd 重载未响应（不影响本脚本的 clamscan）"
+    else
+        log "[WARN] 病毒库更新失败，本次扫描将使用现有库"
+    fi
 fi
 
 # 扫描前明确记录库的年龄——这是"扫描结果是否可信"的前提
 age_now="$(db_age_days || true)"
 if [ -n "${age_now:-}" ]; then
-    log "病毒库年龄: ${age_now} 天（更新前 ${age_before:-未知} 天）"
+    if [ "${age_check_only:-0}" = 1 ]; then
+        log "病毒库年龄: ${age_now} 天（由系统 freshclam 维护，本脚本未下载）"
+    else
+        log "病毒库年龄: ${age_now} 天（更新前 ${age_before:-未知} 天）"
+    fi
     if [ "$age_now" -ge "$CLAM_DB_CRIT_DAYS" ]; then
         log "[CRIT] 病毒库已 ${age_now} 天未更新（超过 ${CLAM_DB_CRIT_DAYS} 天），本次扫描结果不可信"
     elif [ "$age_now" -ge "$CLAM_DB_WARN_DAYS" ]; then

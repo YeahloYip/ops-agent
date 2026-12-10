@@ -204,11 +204,13 @@ command -v jq >/dev/null 2>&1 || install_pkgs "jq" "jq"
 command -v msmtp >/dev/null 2>&1 || install_pkgs "msmtp msmtp-mta" "msmtp"
 # rkhunter（rootkit 扫描）
 command -v rkhunter >/dev/null 2>&1 || install_pkgs "rkhunter" "rkhunter"
-# ClamAV（病毒扫描）
-if ! command -v clamscan >/dev/null 2>&1; then
-    install_pkgs "clamav clamav-freshclam" "ClamAV"
-else
+# ClamAV（病毒扫描）：系统已自带 freshclam 进程时说明 ClamAV 由系统托管，不再重复安装
+if command -v clamscan >/dev/null 2>&1; then
     ok "ClamAV 已安装"
+elif pgrep -x freshclam >/dev/null 2>&1; then
+    ok "ClamAV 已由系统托管（freshclam 进程在跑），跳过安装"
+else
+    install_pkgs "clamav clamav-freshclam" "ClamAV"
 fi
 
 if [ "$DEPS_ONLY" = true ]; then

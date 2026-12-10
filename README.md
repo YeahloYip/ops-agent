@@ -141,7 +141,7 @@ ops-agent/
 | 模块 | 内容 | 告警条件 |
 |---|---|---|
 | 01-software-update | 安全更新、EOL、apt 索引 | 有安全更新→CRIT；EOL→WARN |
-| 02-virus-scan | ClamAV 结果 | 感染→CRIT；未扫描→WARN |
+| 02-virus-scan | ClamAV 结果；**检测到 freshclam 进程时改为监控该进程**（存活/最近更新/库年龄） | 感染→CRIT；未扫描、freshclam 报错或 3 小时未更新→WARN |
 | 03-vulnerability | rkhunter、SSH 配置、端口暴露 | rootkit→CRIT；弱配置/数据库端口公网→WARN |
 | 04-disk-space | 磁盘、inode、日增长 | ≥90%→CRIT；≥85% 或日增 5%→WARN |
 | 05-access-log | 当日请求/403/5xx 统计 | 5xx 超阈值→WARN |

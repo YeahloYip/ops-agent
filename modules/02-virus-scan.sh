@@ -1,5 +1,10 @@
 #!/bin/bash
-# 02-病毒扫描结果检查（读取当日 ClamAV 日志 + 校验病毒库年龄）
+# 02-病毒扫描结果检查
+# 两种模式：
+#   A) 系统已托管 ClamAV（检测到 freshclam 进程 / clamav-freshclam 服务 active）
+#      → 不再要求"安装 ClamAV"、不再由 ops-agent 更新病毒库；
+#        监控主体换成该 freshclam 进程：存活 + 最近一次更新结果 + 库年龄 + 扫描结果。
+#   B) 未托管 → 沿用原来的检查（库年龄、当日扫描日志）。
 OPS_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1090
 source "${OPS_ROOT}/config.env"
@@ -8,6 +13,58 @@ source "${OPS_ROOT}/lib/common.sh"
 
 LOG_DATE="$(today)"
 SCAN_LOG="${OPS_ROOT}/logs/${LOG_DATE}-clamav.log"
+
+# ---------- 判定：ClamAV 是否由系统托管 ----------
+CLAM_MANAGED=false
+if clamav_managed_by_system; then
+    CLAM_MANAGED=true
+    fc_pid="$(clamav_managed_pid)"
+    if [ -n "${fc_pid:-}" ]; then
+        fc_secs="$(ps -o etimes= -p "$fc_pid" 2>/dev/null | tr -d ' ')"
+        if [ -n "${fc_secs:-}" ]; then
+            fc_up="$(( fc_secs / 86400 )) 天 $(( (fc_secs % 86400) / 3600 )) 小时"
+        else
+            fc_up="未知时长"
+        fi
+        finding INFO "virus:freshclam-process" \
+            "freshclam 进程运行中（pid ${fc_pid}，已运行 ${fc_up}）" \
+            "ClamAV 由系统托管，病毒库更新不归 ops-agent；本模块改为监控该进程与更新结果" ""
+    else
+        finding INFO "virus:freshclam-service" \
+            "clamav-freshclam 服务 active（未抓到 freshclam 进程，可能命名差异或权限受限）" "" ""
+    fi
+
+    # 最近一次更新是否正常（沿用原 ClamAV 的"更新是否成功"任务）
+    fc_log="${FRESHCLAM_LOG:-/var/log/clamav/freshclam.log}"
+    if [ -r "$fc_log" ]; then
+        fc_line="$(grep -n 'ClamAV update process started' "$fc_log" 2>/dev/null | tail -1 | cut -d: -f1)"
+        if [ -n "${fc_line:-}" ]; then
+            fc_cycle="$(tail -n +"$fc_line" "$fc_log" 2>/dev/null | head -40)"
+            fc_start="$(printf '%s' "$fc_cycle" | head -1 | sed 's/.*update process started at //')"
+            fc_epoch="$(date -d "$fc_start" +%s 2>/dev/null || echo 0)"
+            fc_age_s=$(( $(now_epoch) - ${fc_epoch:-0} ))
+            [ "$fc_age_s" -lt 0 ] && fc_age_s=0
+            # 只把真正的失败算作错误；"Your ClamAV installation is OUTDATED" 每轮都有，
+            # 属版本提示噪音，不当失败处理（否则天天误报）
+            if printf '%s' "$fc_cycle" | grep -qiE "ERROR|Can't download|giving up|Update failed"; then
+                finding WARN "virus:freshclam-failed" "freshclam 最近一次更新报错" \
+                    "$(printf '%s' "$fc_cycle" | grep -iE "ERROR|Can't download|giving up|Update failed" | tail -2 | tr '\n' ' ')" \
+                    "查 ${fc_log}；确认出网正常、ClamAV 版本未被官方 CDN 按 UA 拒绝（旧版会被 403）"
+            elif [ "${fc_epoch:-0}" -gt 0 ] && [ "$fc_age_s" -ge 10800 ]; then
+                finding WARN "virus:freshclam-stale" "freshclam 已 $(( fc_age_s / 3600 )) 小时未发起更新" \
+                    "最后一条更新记录：${fc_start}" \
+                    "确认 clamav-freshclam 服务存活与 Checks 配置；必要时 systemctl restart clamav-freshclam"
+            else
+                finding INFO "virus:freshclam-update" "freshclam 最近一次更新正常（$(( fc_age_s / 60 )) 分钟前）" \
+                    "最后一条更新记录：${fc_start}" ""
+            fi
+        else
+            finding INFO "virus:freshclam-log" "freshclam 日志暂无更新记录" "${fc_log}" ""
+        fi
+    else
+        finding INFO "virus:freshclam-log" "无法读取 freshclam 日志，跳过更新结果检查" "${fc_log}" ""
+    fi
+fi
 
 # ---------- 病毒库年龄检查 ----------
 # 动机：扫描"通过"只说明扫过的文件没命中，若病毒库陈旧，等于拿旧名单查新病毒，
@@ -70,16 +127,23 @@ if [ -n "${db_epoch:-}" ]; then
         finding INFO "virus:db" "病毒库较新（${db_age_d} 天前）" "${db_detail}" ""
     fi
 else
+    if [ "$CLAM_MANAGED" = true ]; then
+        db_hint="系统已托管 freshclam，但仍取不到库年龄：确认 ClamAV 安装完整（command -v sigtool）与 /var/lib/clamav/ 下的 daily/main 文件"
+    else
+        db_hint="确认 clamav 已安装：command -v sigtool；ls -la /var/lib/clamav/"
+    fi
     finding WARN "virus:db-unknown" "无法确认病毒库年龄" \
         "sigtool 不可用或 /var/lib/clamav 下无 daily/main 库文件" \
-        "确认 clamav 已安装：command -v sigtool；ls -la /var/lib/clamav/"
+        "$db_hint"
 fi
 
 # ---------- 当日扫描结果 ----------
 if [ ! -f "$SCAN_LOG" ]; then
+    scan_hint="检查 scripts/clamav-scan.sh 与 cron 是否执行、clamscan 是否可用"
+    [ "$CLAM_MANAGED" = false ] && scan_hint="${scan_hint}；确认 clamav 已安装"
     finding WARN "virus:scan-missing" "今日 ClamAV 扫描未执行" \
         "缺少 ${SCAN_LOG}" \
-        "检查 scripts/clamav-scan.sh 与 cron；确认 clamav 已安装"
+        "$scan_hint"
     exit 0
 fi
 

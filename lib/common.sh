@@ -53,6 +53,20 @@ ge_num() { [ "$(printf '%s' "${1:-0}" | tr -dc '0-9')" -ge "$(printf '%s' "${2:-
 
 cmd_exists() { command -v "$1" >/dev/null 2>&1; }
 
+# ---- ClamAV 托管判定 --------------------------------------------------------
+# 背景：若主机已自带 ClamAV 更新器（Debian 的 clamav-freshclam 以 `freshclam -d`
+# 常驻并每小时更新），则 ops-agent 不应再要求"安装 ClamAV"、也不应再自己更新病毒库
+# ——重复更新只会撞上它的 /var/log/clamav/freshclam.log 文件锁（2026-12-11 实测）。
+# 命中托管时，监控主体改为该 freshclam 进程本身：存活 + 最近一次更新结果 + 库年龄。
+clamav_managed_pid() { pgrep -x freshclam 2>/dev/null | head -1; }
+
+clamav_managed_by_system() {
+    [ -n "$(clamav_managed_pid)" ] && return 0
+    cmd_exists systemctl && systemctl is-active --quiet clamav-freshclam 2>/dev/null && return 0
+    return 1
+}
+
+
 # ---- 状态文件 ---------------------------------------------------------------
 # 键值状态：state_kv_get KEY / state_kv_set KEY VALUE
 state_kv_get() {
